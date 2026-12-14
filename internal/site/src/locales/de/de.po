@@ -2608,3 +2608,49 @@ msgstr "Ja"
 #: src/components/routes/settings/layout.tsx
 msgid "Your user settings have been updated."
 msgstr "Deine Benutzereinstellungen wurden aktualisiert."
+
+msgid "History"
+msgstr "Verlauf"
+
+msgid "Bars"
+msgstr "Balken"
+
+msgid "Pie"
+msgstr "Torte"
+
+msgid "Chart type"
+msgstr "Diagrammart"
+
+msgid "As of"
+msgstr "Stand"
+
+msgctxt "Context: system page tab for metrics the user defines"
+msgid "Custom"
+msgstr "Eigene"
+
+msgid "Values reported by scripts and exporters on this system"
+msgstr "Werte von Skripten und Exportern auf diesem System"
+
+msgid "Edit labels"
+msgstr "Beschriftung bearbeiten"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Subtitle"
+msgstr "Untertitel"
+
+msgid "Series"
+msgstr "Reihen"
+
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+msgid "Save"
+msgstr "Speichern"
+
+msgid "This chart could not be drawn"
+msgstr "Dieses Diagramm konnte nicht gezeichnet werden"
+
+msgid "Empty fields keep the original name. The names apply to your account only."
+msgstr "Leere Felder behalten den ursprünglichen Namen. Die Namen gelten nur für dein Konto."
