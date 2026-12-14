@@ -16,6 +16,30 @@ import { Input } from "../../ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select"
 import { ChartLabelsButton } from "./chart-labels-button"
 
+/**
+ * Catches an error while a chart draws, so one broken chart shows a note in its card
+ * instead of taking the whole page down.
+ */
+class ChartErrorBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+	state = { failed: false }
+	static getDerivedStateFromError() {
+		return { failed: true }
+	}
+	componentDidCatch(error: unknown) {
+		console.error("chart", error)
+	}
+	render() {
+		if (this.state.failed) {
+			return (
+				<div className="absolute inset-0 grid place-content-center bg-card opacity-100 text-sm text-muted-foreground">
+					{t`This chart could not be drawn`}
+				</div>
+			)
+		}
+		return this.props.children
+	}
+}
+
 export function FilterBar({ store = $containerFilter }: { store?: typeof $containerFilter }) {
 	const storeValue = useStore(store)
 	const [inputValue, setInputValue] = useState(storeValue)
@@ -148,7 +172,7 @@ export function ChartCard({
 						className="group-has-[.opacity-100]:invisible duration-100"
 					/>
 				}
-				{isIntersecting && children}
+				{isIntersecting && <ChartErrorBoundary>{children}</ChartErrorBoundary>}
 			</div>
 		</Card>
 	)
