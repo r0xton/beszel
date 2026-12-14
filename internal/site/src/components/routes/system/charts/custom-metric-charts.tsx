@@ -13,6 +13,7 @@ import {
 	customMetricSnapshot,
 	formatCustomMetric,
 } from "@/lib/custom-metrics"
+import { shownSeriesLabel } from "@/lib/chart-labels"
 import { $userSettings } from "@/lib/stores"
 import { formatBytes, formatTemperature } from "@/lib/utils"
 import type { ChartData, SystemRecord } from "@/types"
@@ -78,13 +79,18 @@ export function CustomMetricCharts({
 	grid: boolean
 	dataEmpty: boolean
 }) {
-	const settings = useStore($userSettings, { keys: ["unitTemp", "unitDisk", "customChartTypes"] })
+	const settings = useStore($userSettings, { keys: ["unitTemp", "unitDisk", "customChartTypes", "chartLabels"] })
 	const charts = customMetricCharts(system, chartData.customData)
 	if (!charts.length) return null
 	return (
 		<>
 			{charts.map((chart) => {
-				const lines = customMetricLines(system, chart.keys)
+				const agentLines = customMetricLines(system, chart.keys)
+				const chartLabels = settings.chartLabels?.[chart.title]
+				const lines = agentLines.map((line) => ({
+					...line,
+					label: shownSeriesLabel(line.key, line.label, chartLabels),
+				}))
 				const units = new Map(lines.map((line) => [line.label, line.unit]))
 				const type = customChartType(settings.customChartTypes, chart.title)
 				const legend = type === "line" && customMetricLegend(chart)
@@ -97,6 +103,7 @@ export function CustomMetricCharts({
 						legend={legend || (type !== "line" && chart.keys.length > 6)}
 						title={chart.title}
 						description={chart.description ?? t`Values reported by scripts and exporters on this system`}
+						labelSeries={agentLines}
 						cornerEl={<SelectChartType title={chart.title} type={type} />}
 					>
 						{snapshot ? (

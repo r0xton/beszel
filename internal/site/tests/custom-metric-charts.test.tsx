@@ -143,4 +143,12 @@ describe("CustomMetricCharts", () => {
 		])
 	})
 
+	test("shows the series names the user gave, and offers the agent's names to rename", () => {
+		$userSettings.setKey("chartLabels", { Countries: { title: "Origin", series: { us: "USA" } } })
+		render({ de: { l: "Germany", c: "Countries" }, us: { l: "United States", c: "Countries" } }, { de: 3, us: 7 })
+		const card = cards[0] as unknown as { title: string; labelSeries: { label: string }[] }
+		expect(card.title).toBe("Countries")
+		expect(card.labelSeries.map((line) => line.label)).toEqual(["Germany", "United States"])
+		expect(charts[0].dataPoints.map((point) => point.label)).toEqual(["Germany", "USA"])
+	})
 })

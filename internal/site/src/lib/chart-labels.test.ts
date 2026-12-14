@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { chartLabelsToStore, shownChartLabels } from "./chart-labels"
+import { chartLabelsToStore, shownChartLabels, shownSeriesLabel } from "./chart-labels"
 
 const original = { title: "CPU Usage", description: "Average system-wide CPU utilization" }
 
@@ -34,4 +34,18 @@ test("a chart shows the user's names, and its own where they gave none", () => {
 test("a subtitle that is not plain text keeps its own content", () => {
 	const node = { type: "a" }
 	expect(shownChartLabels("Disk", node, { description: "Mine" }).description).toBe(node)
+})
+
+test("renamed series are stored by key, only where they differ and the chart has them", () => {
+	const chart = { title: "Countries", series: { us: "United States", de: "Germany" } }
+	expect(
+		chartLabelsToStore({ title: "", description: "", series: { us: " USA ", de: "Germany", xx: "Gone" } }, chart)
+	).toEqual({ series: { us: "USA" } })
+	expect(chartLabelsToStore({ title: "", description: "", series: { us: "" } }, chart)).toBeUndefined()
+})
+
+test("a series shows the user's name, else its own", () => {
+	expect(shownSeriesLabel("us", "United States", { series: { us: "USA" } })).toBe("USA")
+	expect(shownSeriesLabel("de", "Germany", { series: { us: "USA" } })).toBe("Germany")
+	expect(shownSeriesLabel("de", "Germany")).toBe("Germany")
 })

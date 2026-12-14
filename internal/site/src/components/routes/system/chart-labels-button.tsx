@@ -26,8 +26,8 @@ function saveLabels(key: string, labels: ChartLabels | undefined) {
 }
 
 /**
- * The pencil after a chart's title, and the dialog it opens to rename the chart and its
- * subtitle. Each field shows the original name as placeholder; a field left empty or set
+ * The pencil after a chart's title, and the dialog it opens to rename the chart, its
+ * subtitle and, where the chart offers them, its series. Each field shows the original name as placeholder; a field left empty or set
  * back to that name keeps the original.
  */
 export function ChartLabelsButton({
@@ -38,22 +38,26 @@ export function ChartLabelsButton({
 	/** the title the page gives the chart, which its names are stored under */
 	chartKey: string
 	/** original names; a subtitle that is not plain text cannot be renamed and is left out */
-	original: { title: string; description?: string }
+	original: { title: string; description?: string; series?: Array<{ key: string; label: string }> }
 	labels?: ChartLabels
 }) {
 	const [open, setOpen] = useState(false)
 	const [title, setTitle] = useState("")
 	const [description, setDescription] = useState("")
+	const [series, setSeries] = useState<Record<string, string>>({})
+	const seriesList = original.series ?? []
 
 	const openDialog = () => {
 		setTitle(labels?.title ?? "")
 		setDescription(labels?.description ?? "")
+		setSeries({ ...labels?.series })
 		setOpen(true)
 	}
 
 	const save = (event: React.FormEvent) => {
 		event.preventDefault()
-		saveLabels(chartKey, chartLabelsToStore({ title, description }, original))
+		const originalSeries = Object.fromEntries(seriesList.map((line) => [line.key, line.label]))
+		saveLabels(chartKey, chartLabelsToStore({ title, description, series }, { ...original, series: originalSeries }))
 		setOpen(false)
 	}
 
@@ -102,6 +106,23 @@ export function ChartLabelsButton({
 									placeholder={original.description}
 									onChange={(e) => setDescription(e.target.value)}
 								/>
+							</div>
+						)}
+						{seriesList.length > 1 && (
+							<div className="grid gap-1.5">
+								<Label>{t`Series`}</Label>
+								<div className="grid max-h-72 gap-1.5 overflow-y-auto pe-1">
+									{seriesList.map((line) => (
+										<Input
+											key={line.key}
+											aria-label={line.label}
+											title={line.key}
+											value={series[line.key] ?? ""}
+											placeholder={line.label}
+											onChange={(e) => setSeries((prev) => ({ ...prev, [line.key]: e.target.value }))}
+										/>
+									))}
+								</div>
 							</div>
 						)}
 						<DialogFooter className="gap-2">

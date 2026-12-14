@@ -96,9 +96,12 @@ export function ChartCard({
 	cornerEl,
 	legend,
 	className,
+	labelSeries,
 }: {
 	title: string
 	description: React.ReactNode
+	/** the chart's series, when the user may rename them too */
+	labelSeries?: Array<{ key: string; label: string }>
 	children: React.ReactNode
 	grid?: boolean
 	empty?: boolean
@@ -126,7 +129,11 @@ export function ChartCard({
 					{!isReadOnlyUser() && (
 						<ChartLabelsButton
 							chartKey={title}
-							original={{ title, description: typeof description === "string" ? description : undefined }}
+							original={{
+								title,
+								description: typeof description === "string" ? description : undefined,
+								series: labelSeries,
+							}}
 							labels={labels}
 						/>
 					)}

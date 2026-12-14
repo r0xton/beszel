@@ -438,7 +438,7 @@ export interface UserSettings {
 	grid?: boolean
 	displayMode?: "default" | "tabs"
 	/** names the user gave charts in the page, by the title the page gives each chart */
-	chartLabels?: Record<string, { title?: string; description?: string }>
+	chartLabels?: Record<string, { title?: string; description?: string; series?: Record<string, string> }>
 	/** chart type picked per custom metric chart, by its title: "line", "bar" or "pie" */
 	customChartTypes?: Record<string, string>
 }
