@@ -3,7 +3,9 @@ import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useState } from "react"
-import { $containerFilter, $maxValues } from "@/lib/stores"
+import { isReadOnlyUser } from "@/lib/api"
+import { shownChartLabels } from "@/lib/chart-labels"
+import { $containerFilter, $maxValues, $userSettings } from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 import { cn } from "@/lib/utils"
 import Spinner from "../../spinner"
@@ -12,6 +14,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "../../ui/card"
 import { ChartAverage, ChartMax } from "../../ui/icons"
 import { Input } from "../../ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select"
+import { ChartLabelsButton } from "./chart-labels-button"
 
 export function FilterBar({ store = $containerFilter }: { store?: typeof $containerFilter }) {
 	const storeValue = useStore(store)
@@ -104,6 +107,9 @@ export function ChartCard({
 	className?: string
 }) {
 	const { isIntersecting, ref } = useIntersectionObserver()
+	const { chartLabels } = useStore($userSettings, { keys: ["chartLabels"] })
+	const labels = chartLabels?.[title]
+	const shown = shownChartLabels(title, description, labels)
 
 	return (
 		<Card
@@ -115,8 +121,17 @@ export function ChartCard({
 			ref={ref}
 		>
 			<CardHeader className="gap-1.5 relative p-0 mb-3 sm:mb-4">
-				<CardTitle>{title}</CardTitle>
-				<CardDescription>{description}</CardDescription>
+				<CardTitle className="flex items-center gap-1">
+					<span className="min-w-0">{shown.title}</span>
+					{!isReadOnlyUser() && (
+						<ChartLabelsButton
+							chartKey={title}
+							original={{ title, description: typeof description === "string" ? description : undefined }}
+							labels={labels}
+						/>
+					)}
+				</CardTitle>
+				<CardDescription>{shown.description}</CardDescription>
 				{cornerEl && <div className="grid sm:justify-end sm:absolute sm:top-0 sm:end-0 my-1 sm:my-0">{cornerEl}</div>}
 			</CardHeader>
 			<div className={cn("ps-0 -me-1 -ms-3.5 relative group", legend ? "h-54 md:h-56" : "h-48 md:h-52")}>

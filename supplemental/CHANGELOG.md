@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add renaming of chart titles and subtitles on the system page, saved per user
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)

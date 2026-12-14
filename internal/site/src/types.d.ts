@@ -437,6 +437,8 @@ export interface UserSettings {
 	monitorSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
+	/** names the user gave charts in the page, by the title the page gives each chart */
+	chartLabels?: Record<string, { title?: string; description?: string }>
 }
 
 type ChartDataContainer = {
