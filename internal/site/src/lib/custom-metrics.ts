@@ -206,3 +206,53 @@ export function formatCustomMetric(
 export function customMetricColor(index: number): string {
 	return `hsl(${Math.round((226 + index * 137.508) % 360)}, 65%, 52%)`
 }
+
+/**
+ * How a custom metric chart is drawn: as a history of lines, or as the latest values,
+ * ranked in bars or as shares of a pie. Series that count things by category, such as
+ * source IPs by country, read better as bars or a pie than as a dozen crossing lines.
+ */
+export type CustomChartType = "line" | "bar" | "pie"
+
+export const customChartTypes: readonly CustomChartType[] = ["line", "bar", "pie"]
+
+/** The type the user picked for a chart, by its title; a line chart until one is picked. */
+export function customChartType(picked: Record<string, string> | undefined, title: string): CustomChartType {
+	const type = picked?.[title]
+	return customChartTypes.includes(type as CustomChartType) ? (type as CustomChartType) : "line"
+}
+
+/** One series' latest value, as a bar or a slice. */
+export interface CustomMetricSlice {
+	key: string
+	label: string
+	color: string
+	unit: string
+	value: number
+}
+
+/**
+ * The latest values of a chart's series: from the newest record that has a value for any
+ * of them, so a gap at the end of the range does not blank the chart. Only values above
+ * zero count, largest first, as a zero has no bar or slice to draw. created is that
+ * record's time, or null when no record has a value.
+ */
+export function customMetricSnapshot(
+	records: Array<MetricsRecord & { created?: string | number | null }>,
+	lines: CustomMetricLine[]
+): { created: string | number | null; slices: CustomMetricSlice[] } {
+	for (let i = records.length - 1; i >= 0; i--) {
+		const record = records[i]
+		if (!lines.some((line) => typeof line.value(record) === "number")) continue
+		const slices: CustomMetricSlice[] = []
+		for (const line of lines) {
+			const value = line.value(record)
+			if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+				slices.push({ key: line.key, label: line.label, color: line.color, unit: line.unit, value })
+			}
+		}
+		slices.sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+		return { created: record.created ?? null, slices }
+	}
+	return { created: null, slices: [] }
+}

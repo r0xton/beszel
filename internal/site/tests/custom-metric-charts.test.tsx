@@ -5,7 +5,11 @@ import type { ChartData, CustomMetricMeta, SystemRecord } from "../src/types"
 // What bun cannot load without a build: lib/api, which pulls in the compiled translations
 // (stores only uses pb for the auth record), and the lingui macros the build compiles away.
 // tests/setup.ts provides the browser storage stores reads on import.
-mock.module("../src/lib/api", () => ({ pb: { authStore: { isValid: false, record: null } } }))
+mock.module("../src/lib/api", () => ({
+	pb: { authStore: { isValid: false, record: null } },
+	isReadOnlyUser: () => false,
+	queueUserSettings: () => {},
+}))
 mock.module("@lingui/core/macro", () => ({
 	t: (strings: TemplateStringsArray | string) => (typeof strings === "string" ? strings : strings[0]),
 	plural: (_: number, forms: { other?: string }) => forms.other ?? "",
@@ -37,6 +41,17 @@ mock.module("../src/components/charts/line-chart", () => ({
 	isolatedDot: () => null,
 }))
 
+// Bars and pies load the app's chart container, which needs the lingui macros a build
+// compiles; the stand-in records what the component passes it.
+type SnapshotProps = { type: string; slices: { label: string; value: number }[]; showTotal: boolean }
+const snapshots: SnapshotProps[] = []
+mock.module("../src/components/routes/system/charts/custom-metric-snapshot-chart", () => ({
+	CustomMetricSnapshotChart: (props: SnapshotProps) => {
+		snapshots.push(props)
+		return null
+	},
+}))
+
 const { renderToStaticMarkup } = await import("react-dom/server")
 const { createElement } = await import("react")
 const { CustomMetricCharts } = await import("../src/components/routes/system/charts/custom-metric-charts")
@@ -47,6 +62,7 @@ const { Unit } = await import("../src/lib/enums")
 function render(cmm: Record<string, CustomMetricMeta>, values?: Record<string, number>) {
 	cards.length = 0
 	charts.length = 0
+	snapshots.length = 0
 	const system = { info: { cmm } } as unknown as SystemRecord
 	const customData = values ? [{ created: 1, stats: values }] : []
 	const chartData = { customData } as unknown as ChartData
@@ -110,4 +126,21 @@ describe("CustomMetricCharts", () => {
 		expect(mixed.contentFormatter({ value: 12345678 }, "Read")).toBe("98.77 Mbps")
 		expect(mixed.contentFormatter({ value: 123456789012 }, "Size")).toBe("114.98 GB")
 	})
+
+	test("draws the latest values as bars or a pie when the user picked that for the chart", () => {
+		$userSettings.setKey("customChartTypes", { Countries: "pie" })
+		render(
+			{ de: { l: "Germany", c: "Countries" }, us: { l: "USA", c: "Countries" }, cpu: { u: "celsius", c: "Heat" } },
+			{ de: 3, us: 7, cpu: 40 }
+		)
+		expect(charts).toHaveLength(1)
+		expect(snapshots).toHaveLength(1)
+		expect(snapshots[0].type).toBe("pie")
+		expect(snapshots[0].showTotal).toBe(true)
+		expect(snapshots[0].slices.map((slice) => [slice.label, slice.value])).toEqual([
+			["USA", 7],
+			["Germany", 3],
+		])
+	})
+
 })

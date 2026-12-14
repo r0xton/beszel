@@ -439,6 +439,8 @@ export interface UserSettings {
 	displayMode?: "default" | "tabs"
 	/** names the user gave charts in the page, by the title the page gives each chart */
 	chartLabels?: Record<string, { title?: string; description?: string }>
+	/** chart type picked per custom metric chart, by its title: "line", "bar" or "pie" */
+	customChartTypes?: Record<string, string>
 }
 
 type ChartDataContainer = {

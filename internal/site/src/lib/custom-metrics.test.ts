@@ -1,11 +1,13 @@
 import { expect, mock, test } from "bun:test"
 import {
+	customChartType,
 	customMetricCharts,
 	customMetricColor,
 	customMetricKeys,
 	customMetricLabel,
 	customMetricLegend,
 	customMetricLines,
+	customMetricSnapshot,
 	customStatsPoint,
 	formatCustomMetric,
 	formatCustomMetricValue,
@@ -307,4 +309,34 @@ test("a live-view point carries the realtime message's values, or is null withou
 	expect(point?.stats).toEqual({ a: 1.5 })
 	expect(customStatsPoint(5, {} as SystemStats)).toBeNull()
 	expect(customStatsPoint(5, { cm: {} } as unknown as SystemStats)).toBeNull()
+})
+
+test("a chart is drawn as lines until another type is picked for its title", () => {
+	expect(customChartType(undefined, "A")).toBe("line")
+	expect(customChartType({ A: "pie" }, "A")).toBe("pie")
+	expect(customChartType({ A: "bar" }, "B")).toBe("line")
+	expect(customChartType({ A: "donut" }, "A")).toBe("line")
+})
+
+test("bars and pies show the newest values above zero, largest first", () => {
+	const cmm = { a: { l: "Alpha", c: "T" }, b: { l: "Beta", c: "T" }, c: { l: "Gamma", c: "T" } }
+	const lines = customMetricLines(system(cmm), ["a", "b", "c"])
+	const records: { created: number; stats: Record<string, number> | null }[] = [
+		{ created: 1, stats: { a: 9, b: 9, c: 9 } },
+		{ created: 2, stats: { a: 1, b: 5, c: 0 } },
+		{ created: 3, stats: null },
+		{ created: 4, stats: { other: 3 } },
+	]
+	const { created, slices } = customMetricSnapshot(records, lines)
+	expect(created).toBe(2)
+	expect(slices.map((slice) => [slice.label, slice.value])).toEqual([
+		["Beta", 5],
+		["Alpha", 1],
+	])
+	expect(slices[0].color).toBe(customMetricColor(1))
+})
+
+test("a chart without values has nothing to show as bars or a pie", () => {
+	const lines = customMetricLines(system({ a: { c: "T" } }), ["a"])
+	expect(customMetricSnapshot([gap, { stats: { b: 1 } }], lines)).toEqual({ created: null, slices: [] })
 })
