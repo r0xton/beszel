@@ -152,7 +152,8 @@ export function CustomMetricSnapshotChart({
 					</div>
 				)}
 			</div>
-			<ul className="grid min-w-0 flex-1 content-center gap-y-0.5 text-xs">
+			{/* centered while it fits, scrolls inside the card once it does not */}
+			<ul className="grid max-h-full min-w-0 flex-1 gap-y-0.5 overflow-y-auto pe-2 text-xs scrollbar-visible">
 				{slices.map((slice) => (
 					<li key={slice.key} className="flex min-w-0 items-center gap-2">
 						<span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ background: slice.color }} />

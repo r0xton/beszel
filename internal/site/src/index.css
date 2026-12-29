@@ -196,6 +196,20 @@
 	min-width: 30.3rem;
 }
 
+/* Thin scrollbar that stays visible while there is more to scroll to, also on macOS */
+@utility scrollbar-visible {
+	&::-webkit-scrollbar {
+		width: 8px;
+	}
+	&::-webkit-scrollbar-thumb {
+		border-radius: 4px;
+		background-color: color-mix(in srgb, currentColor 30%, transparent);
+	}
+	@supports not selector(::-webkit-scrollbar) {
+		scrollbar-width: thin;
+	}
+}
+
 @utility scrollbar-hide {
 	-ms-overflow-style: none;
 	scrollbar-width: none;
