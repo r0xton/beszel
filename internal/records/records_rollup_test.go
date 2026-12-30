@@ -162,7 +162,7 @@ func TestLongerRecordsExcludePreviousInterval(t *testing.T) {
 					C   float64 `json:"c"`
 				}
 				statsJSON := rollups[0].GetString("stats")
-				if collection != "container_stats" {
+				if collection == "system_stats" || collection == "custom_stats" {
 					statsJSON = "[" + statsJSON + "]"
 				}
 				require.NoError(t, json.Unmarshal([]byte(statsJSON), &decoded))
