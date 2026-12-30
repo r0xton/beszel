@@ -1,14 +1,14 @@
 import { t } from "@lingui/core/macro"
 import { useStore } from "@nanostores/react"
 import { ChartBarBigIcon, ChartLineIcon, ChartPieIcon } from "lucide-react"
-import LineChartDefault, { isolatedDot } from "@/components/charts/line-chart"
+import { isolatedDot } from "@/components/charts/isolated-dot"
+import LineChartDefault from "@/components/charts/line-chart"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 import { isReadOnlyUser, queueUserSettings } from "@/lib/api"
 import {
 	type CustomChartType,
 	customChartType,
 	customMetricCharts,
-	customMetricLegend,
 	customMetricLines,
 	customMetricSnapshot,
 	formatCustomMetric,
@@ -93,14 +93,12 @@ export function CustomMetricCharts({
 				}))
 				const units = new Map(lines.map((line) => [line.label, line.unit]))
 				const type = customChartType(settings.customChartTypes, chart.title)
-				const legend = type === "line" && customMetricLegend(chart)
 				const snapshot = type === "line" ? null : customMetricSnapshot(chartData.customData, lines)
 				return (
 					<ChartCard
 						key={chart.title}
 						empty={dataEmpty}
 						grid={grid}
-						legend={legend || (type !== "line" && chart.keys.length > 6)}
 						title={chart.title}
 						description={chart.description ?? t`Values reported by scripts and exporters on this system`}
 						labelSeries={agentLines}
@@ -118,7 +116,6 @@ export function CustomMetricCharts({
 							<LineChartDefault
 								chartData={chartData}
 								customData={chartData.customData}
-								legend={legend}
 								domain={["auto", "auto"]}
 								tickFormatter={(value) => formatCustomMetric(value, chart.unit ?? "", settings, converters)}
 								contentFormatter={({ value }, label) =>

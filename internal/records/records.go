@@ -2,12 +2,15 @@
 package records
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/system"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -89,18 +92,12 @@ func (rm *RecordManager) CreateLongerRecords() {
 	err := rm.app.RunInTransaction(func(txApp core.App) error {
 		var err error
 
-		collections := [3]*core.Collection{}
-		collections[0], err = txApp.FindCachedCollectionByNameOrId("system_stats")
-		if err != nil {
-			return err
-		}
-		collections[1], err = txApp.FindCachedCollectionByNameOrId("container_stats")
-		if err != nil {
-			return err
-		}
-		collections[2], err = txApp.FindCachedCollectionByNameOrId("custom_stats")
-		if err != nil {
-			return err
+		collections := [4]*core.Collection{}
+		for i, name := range [4]string{"system_stats", "container_stats", "pve_stats", "custom_stats"} {
+			collections[i], err = txApp.FindCachedCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
 		}
 		monitorStatsColl, err := txApp.FindCachedCollectionByNameOrId("network_monitor_stats")
 		if err != nil {
@@ -190,6 +187,8 @@ func (rm *RecordManager) CreateLongerRecords() {
 							continue
 						}
 						longerRecord.Set("stats", stats)
+					case "pve_stats":
+						longerRecord.Set("stats", AverageProxmoxStats(shorterRecords))
 					}
 					if err := txApp.SaveNoValidate(longerRecord); err != nil {
 						txApp.Logger().Error("failed to save longer record", "err", err)
@@ -306,11 +305,21 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	var cpuCoresSums []uint64
 	// accumulate cpu breakdown [user, system, iowait, steal, idle]
 	var cpuBreakdownSums []float64
-	tempCount := float64(0)
+	// per-sensor sample counts, so a sensor missing from some samples is not averaged as zero
+	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
-	fanCount := uint64(0)
+	fanCounts := make(map[string]uint64)
+	// inode data is missing from older agents and some filesystems, so count only records that have it
+	inodeCount := 0.0
+	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// swap I/O is averaged over the records that have it, and stays nil if none do
+	var swapIOSum [2]uint64
+	swapIOCount := uint64(0)
+	// uint32 could overflow when summing many records
+	var tcpSums [3]uint64
+	tcpCount := uint64(0)
 
 	// Accumulate totals
 	for i := range records {
@@ -337,9 +346,19 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.SwapBytes[0] += swapBytes[0]
 		sum.SwapBytes[1] += swapBytes[1]
 		sum.MemPct += stats.MemPct
+		if v := stats.SwapIO; v != nil {
+			swapIOSum[0] += v[0]
+			swapIOSum[1] += v[1]
+			swapIOCount++
+		}
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
+		if stats.InodesTotal > 0 {
+			sum.InodesTotal += stats.InodesTotal
+			sum.InodesUsed += stats.InodesUsed
+			inodeCount++
+		}
 		sum.NetworkSent += stats.NetworkSent
 		sum.NetworkRecv += stats.NetworkRecv
 		sum.LoadAvg[0] += stats.LoadAvg[0]
@@ -351,6 +370,13 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.DiskIO[1] += stats.DiskIO[1]
 		for i := range stats.DiskIoStats {
 			sum.DiskIoStats[i] += stats.DiskIoStats[i]
+		}
+		// older and non-Linux agents omit tcp connections, so don't average them in as zero
+		if stats.TcpConnections != [3]uint32{} {
+			for i, v := range stats.TcpConnections {
+				tcpSums[i] += uint64(v)
+			}
+			tcpCount++
 		}
 		if hasBattery(stats.Battery, stats.Batteries) {
 			batterySum += int(stats.Battery[0])
@@ -400,14 +426,26 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			}
 		}
 
+		// Sum network interface errors and discards. These are event counts, so they are not averaged.
+		if len(stats.NetworkInterfaceErrors) > 0 && sum.NetworkInterfaceErrors == nil {
+			sum.NetworkInterfaceErrors = make(map[string][4]uint64, len(stats.NetworkInterfaceErrors))
+		}
+		for key, value := range stats.NetworkInterfaceErrors {
+			counts := sum.NetworkInterfaceErrors[key]
+			for i := range counts {
+				counts[i] += value[i]
+			}
+			sum.NetworkInterfaceErrors[key] = counts
+		}
+
 		// Accumulate temperatures
 		if stats.Temperatures != nil {
 			if sum.Temperatures == nil {
 				sum.Temperatures = make(map[string]float64, len(stats.Temperatures))
 			}
-			tempCount++
 			for key, value := range stats.Temperatures {
 				sum.Temperatures[key] += value
+				tempCounts[key]++
 			}
 		}
 
@@ -416,9 +454,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			if fanSums == nil {
 				fanSums = make(map[string]uint64, len(stats.Fans))
 			}
-			fanCount++
 			for key, value := range stats.Fans {
 				fanSums[key] += uint64(value)
+				fanCounts[key]++
 			}
 		}
 
@@ -437,6 +475,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				fs := sum.ExtraFs[key]
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
+				if value.InodesTotal > 0 {
+					fs.InodesTotal += value.InodesTotal
+					fs.InodesUsed += value.InodesUsed
+					fsInodeCounts[key]++
+				}
 				fs.DiskReadBytes += value.DiskReadBytes
 				fs.DiskWriteBytes += value.DiskWriteBytes
 				fs.MaxDiskReadBytes = max(fs.MaxDiskReadBytes, value.MaxDiskReadBytes, value.DiskReadBytes)
@@ -500,6 +543,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				gpu.MemoryTotal += value.MemoryTotal
 				gpu.Usage += value.Usage
 				gpu.Power += value.Power
+				gpu.PowerPkg += value.PowerPkg
 				gpu.Count += value.Count
 
 				if value.Engines != nil {
@@ -532,9 +576,16 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.MaxMem = bytesToGigabytes(sum.MaxMemBytes)
 	sum.Swap = bytesToGigabytes(sum.SwapBytes[0])
 	sum.SwapUsed = bytesToGigabytes(sum.SwapBytes[1])
+	if swapIOCount > 0 {
+		sum.SwapIO = &[2]uint64{swapIOSum[0] / swapIOCount, swapIOSum[1] / swapIOCount}
+	}
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
+	if inodeCount > 0 {
+		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
+		sum.InodesUsed = twoDecimals(sum.InodesUsed / inodeCount)
+	}
 	sum.DiskIO[0] = sum.DiskIO[0] / uint64(count)
 	sum.DiskIO[1] = sum.DiskIO[1] / uint64(count)
 	for i := range sum.DiskIoStats {
@@ -547,6 +598,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.LoadAvg[2] = twoDecimals(sum.LoadAvg[2] / count)
 	sum.Bandwidth[0] = sum.Bandwidth[0] / uint64(count)
 	sum.Bandwidth[1] = sum.Bandwidth[1] / uint64(count)
+	if tcpCount > 0 {
+		for i := range tcpSums {
+			sum.TcpConnections[i] = uint32(math.Round(float64(tcpSums[i]) / float64(tcpCount)))
+		}
+	}
 	if batteryCount > 0 {
 		sum.Battery[0] = uint8(batterySum / batteryCount)
 	}
@@ -570,17 +626,15 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	}
 
 	// Average temperatures
-	if sum.Temperatures != nil && tempCount > 0 {
-		for key := range sum.Temperatures {
-			sum.Temperatures[key] = twoDecimals(sum.Temperatures[key] / tempCount)
-		}
+	for key := range sum.Temperatures {
+		sum.Temperatures[key] = twoDecimals(sum.Temperatures[key] / tempCounts[key])
 	}
 
 	// Average fan speeds
-	if fanSums != nil && fanCount > 0 {
+	if fanSums != nil {
 		sum.Fans = make(map[string]uint16, len(fanSums))
 		for key, value := range fanSums {
-			sum.Fans[key] = uint16(value / fanCount)
+			sum.Fans[key] = uint16(value / fanCounts[key])
 		}
 	}
 
@@ -590,6 +644,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			fs := sum.ExtraFs[key]
 			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
 			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
+				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
+				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
+			}
 			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
 			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
 			for i := range fs.DiskIoStats {
@@ -615,6 +673,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			gpu.MemoryTotal = twoDecimals(gpu.MemoryTotal / count)
 			gpu.Usage = twoDecimals(gpu.Usage / count)
 			gpu.Power = twoDecimals(gpu.Power / count)
+			gpu.PowerPkg = twoDecimals(gpu.PowerPkg / count)
 			gpu.Count = twoDecimals(gpu.Count / count)
 
 			if gpu.Engines != nil {
@@ -722,6 +781,7 @@ func AverageContainerStatsSlice(records [][]container.Stats) []container.Stats {
 		return []container.Stats{}
 	}
 	sums := make(map[string]*container.Stats)
+	noDiskIO := make(map[string]int) // records that have the container without disk I/O data
 	count := float64(len(records))
 
 	for _, containerStats := range records {
@@ -740,18 +800,96 @@ func AverageContainerStatsSlice(records [][]container.Stats) []container.Stats {
 			}
 			sums[stat.Name].Bandwidth[0] += sentBytes
 			sums[stat.Name].Bandwidth[1] += recvBytes
+			if stat.DiskIO == nil {
+				noDiskIO[stat.Name]++
+				continue
+			}
+			if sums[stat.Name].DiskIO == nil {
+				sums[stat.Name].DiskIO = &[2]uint64{}
+			}
+			sums[stat.Name].DiskIO[0] += stat.DiskIO[0]
+			sums[stat.Name].DiskIO[1] += stat.DiskIO[1]
 		}
 	}
 
 	result := make([]container.Stats, 0, len(sums))
 	for _, value := range sums {
+		// A container missing from a record was not running and counts as zero, like the other metrics.
+		// Records without disk I/O data, e.g. from an older agent, are left out of the average.
+		if value.DiskIO != nil {
+			diskIOCount := float64(len(records) - noDiskIO[value.Name])
+			value.DiskIO[0] = uint64(float64(value.DiskIO[0]) / diskIOCount)
+			value.DiskIO[1] = uint64(float64(value.DiskIO[1]) / diskIOCount)
+		}
 		result = append(result, container.Stats{
 			Name:      value.Name,
 			Cpu:       twoDecimals(value.Cpu / count),
 			Mem:       twoDecimals(value.Mem / count),
 			Bandwidth: [2]uint64{uint64(float64(value.Bandwidth[0]) / count), uint64(float64(value.Bandwidth[1]) / count)},
+			DiskIO:    value.DiskIO,
 		})
 	}
+	return result
+}
+
+// AverageProxmoxStats calculates the average stats of pve_stats records. Records
+// must be in creation order so the latest guest name is kept.
+func AverageProxmoxStats(records []StatsRecord) []proxmox.GuestStats {
+	allStats := make([][]proxmox.GuestStats, 0, len(records))
+	for _, record := range records {
+		var gs []proxmox.GuestStats
+		if err := json.Unmarshal(record.Stats, &gs); err != nil {
+			return []proxmox.GuestStats{}
+		}
+		allStats = append(allStats, gs)
+	}
+	return AverageProxmoxStatsSlice(allStats)
+}
+
+// AverageProxmoxStatsSlice averages guest stats by VMID across records. Only
+// running guests are stored, so a guest missing from a record was not running
+// and counts as zero, which keeps stacked totals consistent with host usage.
+func AverageProxmoxStatsSlice(records [][]proxmox.GuestStats) []proxmox.GuestStats {
+	if len(records) == 0 {
+		return []proxmox.GuestStats{}
+	}
+	type sum struct {
+		name          string
+		cpu, mem      float64
+		netIO, diskIO [2]float64
+	}
+	sums := make(map[uint32]*sum)
+	for _, guests := range records {
+		for i := range guests {
+			g := &guests[i]
+			s, ok := sums[g.VMID]
+			if !ok {
+				s = &sum{}
+				sums[g.VMID] = s
+			}
+			s.name = g.Name
+			s.cpu += g.Cpu
+			s.mem += g.Mem
+			for j := range 2 {
+				s.netIO[j] += float64(g.NetIO[j])
+				s.diskIO[j] += float64(g.DiskIO[j])
+			}
+		}
+	}
+
+	count := float64(len(records))
+	result := make([]proxmox.GuestStats, 0, len(sums))
+	for vmid, s := range sums {
+		result = append(result, proxmox.GuestStats{
+			VMID:   vmid,
+			Name:   s.name,
+			Cpu:    twoDecimals(s.cpu / count),
+			Mem:    twoDecimals(s.mem / count),
+			NetIO:  [2]uint64{uint64(s.netIO[0] / count), uint64(s.netIO[1] / count)},
+			DiskIO: [2]uint64{uint64(s.diskIO[0] / count), uint64(s.diskIO[1] / count)},
+		})
+	}
+	slices.SortFunc(result, func(a, b proxmox.GuestStats) int { return cmp.Compare(a.VMID, b.VMID) })
 	return result
 }
 
