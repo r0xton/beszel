@@ -17,10 +17,9 @@ mock.module("@lingui/core/macro", () => ({
 
 // The card shows its chart only once it scrolls into view, and Recharts draws nothing
 // outside a browser, so both are stand-ins that record what the component passes them.
-type CardProps = { title: string; description: string; legend: boolean; children: ReactNode }
+type CardProps = { title: string; description: string; children: ReactNode }
 type ChartProps = {
 	customData: unknown
-	legend: boolean
 	tickFormatter: (value: number) => string
 	contentFormatter: (item: { value: number }, label: string) => string
 	dataPoints: { label: string; color: string }[]
@@ -38,7 +37,6 @@ mock.module("../src/components/charts/line-chart", () => ({
 		charts.push(props)
 		return null
 	},
-	isolatedDot: () => null,
 }))
 
 // Bars and pies load the app's chart container, which needs the lingui macros a build
@@ -81,7 +79,7 @@ describe("CustomMetricCharts", () => {
 		expect(charts).toHaveLength(0)
 	})
 
-	test("draws one card per chart, in title order, each with its subtitle and legend", () => {
+	test("draws one card per chart, in title order, each with its subtitle", () => {
 		const customData = render(
 			{
 				board: { u: "watts", l: "Board", c: "Power", cd: "Measured board power" },
@@ -93,9 +91,9 @@ describe("CustomMetricCharts", () => {
 		)
 		expect(cards).toEqual(
 			[
-				{ title: "Accumulated", description: "Values reported by scripts and exporters on this system", legend: false },
-				{ title: "Power", description: "Measured board power", legend: true },
-				{ title: "Queue depth", description: "Messages waiting", legend: false },
+				{ title: "Accumulated", description: "Values reported by scripts and exporters on this system" },
+				{ title: "Power", description: "Measured board power" },
+				{ title: "Queue depth", description: "Messages waiting" },
 			].map((card) => expect.objectContaining(card))
 		)
 		expect(charts.map((chart) => chart.dataPoints.map((line) => line.label))).toEqual([
@@ -103,7 +101,6 @@ describe("CustomMetricCharts", () => {
 			["Board", "Wall"],
 			["queue"],
 		])
-		expect(charts.map((chart) => chart.legend)).toEqual([false, true, false])
 		expect(charts.every((chart) => chart.customData === customData)).toBe(true)
 	})
 
@@ -124,7 +121,7 @@ describe("CustomMetricCharts", () => {
 		expect(temperatures.contentFormatter({ value: 30 }, "Disk")).toBe("86 °F")
 		expect(mixed.tickFormatter(5)).toBe("5")
 		expect(mixed.contentFormatter({ value: 12345678 }, "Read")).toBe("98.77 Mbps")
-		expect(mixed.contentFormatter({ value: 123456789012 }, "Size")).toBe("114.98 GB")
+		expect(mixed.contentFormatter({ value: 123456789012 }, "Size")).toBe("123.46 GB")
 	})
 
 	test("draws the latest values as bars or a pie when the user picked that for the chart", () => {

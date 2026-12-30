@@ -15,23 +15,26 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . ./
+# embed.go needs a dist directory; the builder replaces this stub
+RUN mkdir -p internal/site/dist && touch internal/site/dist/index.html
 
 # Tests of the PR's Go packages, required by the images below
 FROM src AS go-tests
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go test -tags='testing no_ui' ./agent/custommetrics/... ./internal/hub/systems/... ./internal/records/... ./internal/migrations/... && touch /tests-ok
+    CGO_ENABLED=0 GOMAXPROCS=2 nice -n 19 go test -tags='testing no_ui' ./agent/custommetrics/... ./internal/hub/systems/... ./internal/records/... ./internal/migrations/... && touch /tests-ok
 
 # The other packages the merge touches: docker build -f Dockerfile.cm --target go-tests-wide .
 FROM src AS go-tests-wide
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go test -tags='testing no_ui' ./agent ./internal/hub ./internal/entities/... ./internal/alerts/...
+    CGO_ENABLED=0 GOMAXPROCS=2 nice -n 19 go test -tags='testing no_ui' ./agent ./internal/hub ./internal/entities/... ./internal/alerts/...
 
 FROM src AS builder
 RUN apk add --no-cache ca-certificates && update-ca-certificates
+RUN rm -r internal/site/dist
 COPY --from=web /app/internal/site/dist ./internal/site/dist
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -ldflags "-w -s" -o /beszel ./internal/cmd/hub && \
-    CGO_ENABLED=0 go build -ldflags "-w -s" -o /agent ./internal/cmd/agent && rm -rf /tmp/*
+    CGO_ENABLED=0 GOMAXPROCS=2 nice -n 19 go build -ldflags "-w -s" -o /beszel ./internal/cmd/hub && \
+    CGO_ENABLED=0 GOMAXPROCS=2 nice -n 19 go build -ldflags "-w -s" -o /agent ./internal/cmd/agent && rm -rf /tmp/*
 COPY --from=go-tests /tests-ok /tests-ok
 
 FROM scratch AS hub
